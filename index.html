@@ -4,6 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <title>ನಮ್ಮ ಸುತ್ತಮುತ್ತಲಿನ ಹಕ್ಕಿಗಳು</title>
+  <script src="https://accounts.google.com/gsi/client" async defer></script>
   <style>
     *{box-sizing:border-box}
     body{margin:0;font-family:system-ui,-apple-system,sans-serif;background:#f1f8ed;color:#193b29;line-height:1.5}
@@ -13,6 +14,7 @@
     main{max-width:960px;margin:24px auto;padding:0 16px}
     .bar{display:flex;flex-wrap:wrap;gap:10px;justify-content:space-between;align-items:center;margin-bottom:18px}
     .status{font-size:.95rem;color:#245932;min-height:1.4em}
+    .controls{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
     button,.btn{background:#245932;color:#fff;border:0;border-radius:8px;padding:9px 14px;font-size:.95rem;cursor:pointer}
     button.secondary{background:#dcebd4;color:#193b29}
     button.danger{background:#9e2a2b}
@@ -26,8 +28,9 @@
     .comment-form{display:flex;gap:6px;margin-top:6px}
     input,textarea{width:100%;padding:9px 11px;border:1px solid #b9cfb0;border-radius:8px;font:inherit;margin-bottom:10px}
     .comment-form input{margin-bottom:0}
-    .admin-panel{display:none}
-    .admin-panel.open{display:block}
+    .chinvata-panel{display:none}
+    .chinvata-panel.open{display:block}
+    .chinvata-badge{font-size:.85rem;background:#e6f0e1;color:#193b29;padding:5px 10px;border-radius:999px}
   </style>
 </head>
 <body>
@@ -38,14 +41,19 @@
 
   <main>
     <div class="bar">
-      <div class="status" id="status">ಲೋಡ್ ಆಗುತ್ತಿದೆ...</div>
-      <div style="display:flex;gap:8px">
+      <div>
+        <div class="status" id="status">ಲೋಡ್ ಆಗುತ್ತಿದೆ...</div>
+        <div id="chinvataUser" class="chinvata-badge" style="display:none;margin-top:4px"></div>
+      </div>
+      <div class="controls">
         <button class="secondary" type="button" id="refreshBtn">ರಿಫ್ರೆಶ್</button>
-        <button type="button" id="adminToggle">ನಿರ್ವಾಹಕ ವಿಭಾಗ</button>
+        <div id="chinvataGoogleBtn"></div>
+        <button type="button" id="chinvataToggle">ಚಿನ್ವತ ವಿಭಾಗ</button>
+        <button class="secondary" type="button" id="chinvataLogoutBtn" style="display:none">ಲಾಗ್ ಔಟ್</button>
       </div>
     </div>
 
-    <section class="card admin-panel" id="adminPanel">
+    <section class="card chinvata-panel" id="chinvataPanel">
       <h2 style="margin-top:0" id="formTitle">ಹೊಸ ಹಕ್ಕಿ ಪೋಸ್ಟ್ ಸೇರಿಸಿ</h2>
       <form id="birdForm">
         <label for="birdName">ಹಕ್ಕಿಯ ಹೆಸರು</label>
@@ -69,11 +77,16 @@
 
   <script>
     const API_BASE = 'https://namma-hakkigalu-api.sunilvodaidea.workers.dev';
+    const GOOGLE_CLIENT_ID = 'YOUR_GOOGLE_CLIENT_ID.apps.googleusercontent.com';
+    const CHINVATA_TOKEN_KEY = 'namma_hakkigalu_chinvata_google_jwt';
 
     const statusEl = document.getElementById('status');
+    const chinvataUserEl = document.getElementById('chinvataUser');
     const postsGrid = document.getElementById('postsGrid');
-    const adminPanel = document.getElementById('adminPanel');
-    const adminToggle = document.getElementById('adminToggle');
+    const chinvataPanel = document.getElementById('chinvataPanel');
+    const chinvataToggle = document.getElementById('chinvataToggle');
+    const chinvataLogoutBtn = document.getElementById('chinvataLogoutBtn');
+    const chinvataGoogleBtn = document.getElementById('chinvataGoogleBtn');
     const refreshBtn = document.getElementById('refreshBtn');
     const birdForm = document.getElementById('birdForm');
     const birdName = document.getElementById('birdName');
@@ -85,6 +98,8 @@
     let items = [];
     let editingPost = null;
     let currentImageData = '';
+    let chinvataToken = sessionStorage.getItem(CHINVATA_TOKEN_KEY) || '';
+    let chinvataEmail = '';
 
     function setStatus(msg) {
       statusEl.textContent = msg || '';
@@ -96,13 +111,41 @@
       }[m]));
     }
 
-    async function api(path, options = {}) {
-      const res = await fetch(`${API_BASE}${path}`, {
-        headers: { 'Content-Type': 'application/json' },
-        ...options
-      });
+    function updateChinvataUI() {
+      const loggedIn = Boolean(chinvataToken && chinvataEmail);
+      chinvataLogoutBtn.style.display = loggedIn ? 'inline-block' : 'none';
+      if (loggedIn) {
+        chinvataUserEl.style.display = 'inline-block';
+        chinvataUserEl.textContent = `ಚಿನ್ವತ: ${chinvataEmail}`;
+      } else {
+        chinvataUserEl.style.display = 'none';
+        chinvataUserEl.textContent = '';
+        chinvataPanel.classList.remove('open');
+      }
+      render();
+    }
+
+    async function api(path, options = {}, requiresChinvata = false) {
+      const headers = {
+        'Content-Type': 'application/json',
+        ...(options.headers || {})
+      };
+      if (requiresChinvata) {
+        if (!chinvataToken) {
+          throw new Error('ಮೊದಲು Google ಮೂಲಕ ಚಿನ್ವತ ಲಾಗಿನ್ ಮಾಡಿ');
+        }
+        headers['Authorization'] = `Bearer ${chinvataToken}`;
+      }
+
+      const res = await fetch(`${API_BASE}${path}`, { ...options, headers });
       const data = await res.json();
       if (!res.ok || !data.success) {
+        if (res.status === 401 && requiresChinvata) {
+          chinvataToken = '';
+          chinvataEmail = '';
+          sessionStorage.removeItem(CHINVATA_TOKEN_KEY);
+          updateChinvataUI();
+        }
         throw new Error(data.error || 'API ದೋಷ');
       }
       return data;
@@ -147,6 +190,10 @@
     };
 
     function startEdit(post) {
+      if (!chinvataToken) {
+        setStatus('ತಿದ್ದುಪಡಿ ಮಾಡಲು Google ಮೂಲಕ ಚಿನ್ವತ ಲಾಗಿನ್ ಮಾಡಿ');
+        return;
+      }
       editingPost = post;
       currentImageData = post.image || '';
       birdName.value = post.name || '';
@@ -154,7 +201,7 @@
       birdPhoto.value = '';
       formTitle.textContent = 'ಪೋಸ್ಟ್ ತಿದ್ದುಪಡಿ ಮಾಡಿ';
       cancelEditBtn.style.display = 'inline-block';
-      adminPanel.classList.add('open');
+      chinvataPanel.classList.add('open');
       birdName.focus();
     }
 
@@ -167,14 +214,52 @@
     }
 
     cancelEditBtn.onclick = resetForm;
-    adminToggle.onclick = () => adminPanel.classList.toggle('open');
     refreshBtn.onclick = () => loadPosts();
+
+    chinvataToggle.onclick = () => {
+      if (!chinvataToken) {
+        setStatus('ಚಿನ್ವತ ವಿಭಾಗ ತೆರೆಯಲು Google Sign-In ಬಟನ್ ಒತ್ತಿ');
+        return;
+      }
+      chinvataPanel.classList.toggle('open');
+    };
+
+    chinvataLogoutBtn.onclick = () => {
+      chinvataToken = '';
+      chinvataEmail = '';
+      sessionStorage.removeItem(CHINVATA_TOKEN_KEY);
+      resetForm();
+      updateChinvataUI();
+      setStatus('ಚಿನ್ವತ ಲಾಗ್ ಔಟ್ ಆಗಿದೆ');
+    };
+
+    async function handleGoogleCredential(response) {
+      try {
+        setStatus('Google ಖಾತೆ ಪರಿಶೀಲಿಸಲಾಗುತ್ತಿದೆ...');
+        chinvataToken = response.credential;
+        sessionStorage.setItem(CHINVATA_TOKEN_KEY, chinvataToken);
+
+        const verify = await api('/chinvata/google-verify', { method: 'POST' }, true);
+        chinvataEmail = verify.email || '';
+        chinvataPanel.classList.add('open');
+        updateChinvataUI();
+        setStatus(`ಚಿನ್ವತ ಲಾಗಿನ್ ಯಶಸ್ವಿ: ${chinvataEmail}`);
+      } catch (err) {
+        chinvataToken = '';
+        chinvataEmail = '';
+        sessionStorage.removeItem(CHINVATA_TOKEN_KEY);
+        updateChinvataUI();
+        setStatus('ಚಿನ್ವತ ಲಾಗಿನ್ ವಿಫಲ: ' + err.message);
+      }
+    }
 
     function render() {
       if (!items.length) {
-        postsGrid.innerHTML = '<div class="card">ಇನ್ನೂ ಯಾವುದೇ ಹಕ್ಕಿ ಪೋಸ್ಟ್ ಇಲ್ಲ. ನಿರ್ವಾಹಕ ವಿಭಾಗದಿಂದ ಹೊಸ ಪೋಸ್ಟ್ ಸೇರಿಸಿ.</div>';
+        postsGrid.innerHTML = '<div class="card">ಇನ್ನೂ ಯಾವುದೇ ಹಕ್ಕಿ ಪೋಸ್ಟ್ ಇಲ್ಲ. Google ಲಾಗಿನ್ ಮಾಡಿ ಚಿನ್ವತ ವಿಭಾಗದಿಂದ ಹೊಸ ಪೋಸ್ಟ್ ಸೇರಿಸಿ.</div>';
         return;
       }
+
+      const canEdit = Boolean(chinvataToken && chinvataEmail);
 
       postsGrid.innerHTML = items.map((post) => {
         const comments = Array.isArray(post.comments) ? post.comments : [];
@@ -185,9 +270,9 @@
             <p>${escapeHtml(post.about)}</p>
             <div class="actions">
               <button type="button" data-action="like">👍 ${Number(post.likes) || 0}</button>
-              <button class="secondary" type="button" data-action="edit">ತಿದ್ದು</button>
-              ${post.image ? `<button class="secondary" type="button" data-action="del-photo">ಫೋಟೋ ಅಳಿಸಿ</button>` : ''}
-              <button class="danger" type="button" data-action="delete">ಅಳಿಸಿ</button>
+              ${canEdit ? `<button class="secondary" type="button" data-action="edit">ತಿದ್ದು</button>` : ''}
+              ${canEdit && post.image ? `<button class="secondary" type="button" data-action="del-photo">ಫೋಟೋ ಅಳಿಸಿ</button>` : ''}
+              ${canEdit ? `<button class="danger" type="button" data-action="delete">ಅಳಿಸಿ</button>` : ''}
             </div>
             <div class="comments">
               <strong>ಪ್ರತಿಕ್ರಿಯೆಗಳು (${comments.length})</strong>
@@ -232,7 +317,7 @@
         await api('/posts', {
           method: 'POST',
           body: JSON.stringify(payload)
-        });
+        }, true);
         resetForm();
         await loadPosts();
         setStatus('ಪೋಸ್ಟ್ ಉಳಿಸಲಾಗಿದೆ!');
@@ -258,13 +343,14 @@
         } else if (action === 'edit') {
           startEdit(post);
         } else if (action === 'del-photo') {
+          if (!confirm('ಈ ಫೋಟೋ ಅಳಿಸಬೇಕೇ?')) return;
           setStatus('ಫೋಟೋ ಅಳಿಸಲಾಗುತ್ತಿದೆ...');
-          await api(`/posts/${encodeURIComponent(post.id)}/photo`, { method: 'DELETE' });
+          await api(`/posts/${encodeURIComponent(post.id)}/photo`, { method: 'DELETE' }, true);
           await loadPosts();
         } else if (action === 'delete') {
           if (!confirm('ಈ ಪೋಸ್ಟ್ ಅಳಿಸಬೇಕೇ?')) return;
           setStatus('ಪೋಸ್ಟ್ ಅಳಿಸಲಾಗುತ್ತಿದೆ...');
-          await api(`/posts/${encodeURIComponent(post.id)}`, { method: 'DELETE' });
+          await api(`/posts/${encodeURIComponent(post.id)}`, { method: 'DELETE' }, true);
           await loadPosts();
         }
       } catch (err) {
@@ -296,7 +382,38 @@
       }
     };
 
-    loadPosts();
+    window.addEventListener('DOMContentLoaded', async () => {
+      const initGsi = () => {
+        if (window.google?.accounts?.id && GOOGLE_CLIENT_ID !== 'YOUR_GOOGLE_CLIENT_ID.apps.googleusercontent.com') {
+          google.accounts.id.initialize({
+            client_id: GOOGLE_CLIENT_ID,
+            callback: handleGoogleCredential
+          });
+          google.accounts.id.renderButton(chinvataGoogleBtn, {
+            theme: 'outline',
+            size: 'medium',
+            text: 'signin_with'
+          });
+        }
+      };
+
+      initGsi();
+      setTimeout(initGsi, 800);
+
+      if (chinvataToken) {
+        try {
+          const verify = await api('/chinvata/google-verify', { method: 'POST' }, true);
+          chinvataEmail = verify.email || '';
+        } catch {
+          chinvataToken = '';
+          chinvataEmail = '';
+          sessionStorage.removeItem(CHINVATA_TOKEN_KEY);
+        }
+      }
+
+      updateChinvataUI();
+      await loadPosts();
+    });
   </script>
 </body>
 </html>
