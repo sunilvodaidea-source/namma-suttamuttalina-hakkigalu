@@ -3,6 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
+  <link rel="icon" href="data:,">
   <title>ನಮ್ಮ ಸುತ್ತಮುತ್ತಲಿನ ಹಕ್ಕಿಗಳು</title>
   <script src="https://accounts.google.com/gsi/client" async defer></script>
   <style>
@@ -382,38 +383,34 @@
         setStatus('ಪ್ರತಿಕ್ರಿಯೆ ವಿಫಲ: ' + err.message);
       }
     };
-window.addEventListener('DOMContentLoaded', () => {
-  const chinvataGoogleBtn = document.getElementById('chinvataGoogleBtn');
-  if (!chinvataGoogleBtn) return;
 
-  let attempts = 0;
-  const initGsi = () => {
-    if (
-      window.google?.accounts?.id &&
-      GOOGLE_CLIENT_ID &&
-      GOOGLE_CLIENT_ID !== 'YOUR_GOOGLE_CLIENT_ID.apps.googleusercontent.com'
-    ) {
-      google.accounts.id.initialize({
-        client_id: GOOGLE_CLIENT_ID,
-        callback: handleGoogleCredential
-      });
-      google.accounts.id.renderButton(chinvataGoogleBtn, {
-        theme: 'outline',
-        size: 'medium',
-        text: 'signin_with'
-      });
-      return;
-    }
+    window.addEventListener('DOMContentLoaded', async () => {
+      let attempts = 0;
 
-    if (++attempts < 40) {
-      setTimeout(initGsi, 250);
-    }
-  };
+      const initGsi = () => {
+        if (!chinvataGoogleBtn) return;
+        if (
+          window.google?.accounts?.id &&
+          GOOGLE_CLIENT_ID &&
+          GOOGLE_CLIENT_ID !== 'YOUR_GOOGLE_CLIENT_ID.apps.googleusercontent.com'
+        ) {
+          google.accounts.id.initialize({
+            client_id: GOOGLE_CLIENT_ID,
+            callback: handleGoogleCredential
+          });
+          google.accounts.id.renderButton(chinvataGoogleBtn, {
+            theme: 'outline',
+            size: 'medium',
+            text: 'signin_with'
+          });
+          return;
+        }
+        if (++attempts < 40) {
+          setTimeout(initGsi, 250);
+        }
+      };
 
-  initGsi();
-});
-
-         setTimeout(initGsi, 800);
+      initGsi();
 
       if (chinvataToken) {
         try {
