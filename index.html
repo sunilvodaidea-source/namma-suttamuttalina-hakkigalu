@@ -382,24 +382,38 @@
         setStatus('ಪ್ರತಿಕ್ರಿಯೆ ವಿಫಲ: ' + err.message);
       }
     };
+window.addEventListener('DOMContentLoaded', () => {
+  const chinvataGoogleBtn = document.getElementById('chinvataGoogleBtn');
+  if (!chinvataGoogleBtn) return;
 
-    window.addEventListener('DOMContentLoaded', async () => {
-      const initGsi = () => {
-        if (window.google?.accounts?.id && GOOGLE_CLIENT_ID !== 'YOUR_GOOGLE_CLIENT_ID.apps.googleusercontent.com') {
-          google.accounts.id.initialize({
-            client_id: GOOGLE_CLIENT_ID,
-            callback: handleGoogleCredential
-          });
-          google.accounts.id.renderButton(chinvataGoogleBtn, {
-            theme: 'outline',
-            size: 'medium',
-            text: 'signin_with'
-          });
-        }
-      };
+  let attempts = 0;
+  const initGsi = () => {
+    if (
+      window.google?.accounts?.id &&
+      GOOGLE_CLIENT_ID &&
+      GOOGLE_CLIENT_ID !== 'YOUR_GOOGLE_CLIENT_ID.apps.googleusercontent.com'
+    ) {
+      google.accounts.id.initialize({
+        client_id: GOOGLE_CLIENT_ID,
+        callback: handleGoogleCredential
+      });
+      google.accounts.id.renderButton(chinvataGoogleBtn, {
+        theme: 'outline',
+        size: 'medium',
+        text: 'signin_with'
+      });
+      return;
+    }
 
-      initGsi();
-      setTimeout(initGsi, 800);
+    if (++attempts < 40) {
+      setTimeout(initGsi, 250);
+    }
+  };
+
+  initGsi();
+});
+
+         setTimeout(initGsi, 800);
 
       if (chinvataToken) {
         try {
