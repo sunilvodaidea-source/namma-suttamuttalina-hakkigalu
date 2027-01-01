@@ -1,0 +1,302 @@
+<!doctype html>
+<html lang="kn">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>ನಮ್ಮ ಸುತ್ತಮುತ್ತಲಿನ ಹಕ್ಕಿಗಳು</title>
+  <style>
+    *{box-sizing:border-box}
+    body{margin:0;font-family:system-ui,-apple-system,sans-serif;background:#f1f8ed;color:#193b29;line-height:1.5}
+    header{background:linear-gradient(135deg,#102d16,#245932);color:#fff;padding:28px 16px;text-align:center}
+    header h1{margin:0 0 6px;font-size:clamp(1.5rem,3vw,2.2rem)}
+    header p{margin:0;opacity:.9}
+    main{max-width:960px;margin:24px auto;padding:0 16px}
+    .bar{display:flex;flex-wrap:wrap;gap:10px;justify-content:space-between;align-items:center;margin-bottom:18px}
+    .status{font-size:.95rem;color:#245932;min-height:1.4em}
+    button,.btn{background:#245932;color:#fff;border:0;border-radius:8px;padding:9px 14px;font-size:.95rem;cursor:pointer}
+    button.secondary{background:#dcebd4;color:#193b29}
+    button.danger{background:#9e2a2b}
+    .card{background:#fff;border-radius:12px;padding:16px;box-shadow:0 2px 10px rgba(16,45,22,.08);margin-bottom:18px}
+    .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(270px,1fr));gap:16px}
+    .post img{width:100%;height:190px;object-fit:cover;border-radius:8px;background:#e6f0e1}
+    .post h3{margin:10px 0 6px}
+    .actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
+    .comments{margin-top:10px;padding-top:8px;border-top:1px solid #e4eee0;font-size:.9rem}
+    .comments ul{margin:6px 0;padding-left:18px}
+    .comment-form{display:flex;gap:6px;margin-top:6px}
+    input,textarea{width:100%;padding:9px 11px;border:1px solid #b9cfb0;border-radius:8px;font:inherit;margin-bottom:10px}
+    .comment-form input{margin-bottom:0}
+    .admin-panel{display:none}
+    .admin-panel.open{display:block}
+  </style>
+</head>
+<body>
+  <header>
+    <h1>ನಮ್ಮ ಸುತ್ತಮುತ್ತಲಿನ ಹಕ್ಕಿಗಳು</h1>
+    <p>ಸ್ಥಳೀಯ ಹಕ್ಕಿಗಳ ವೀಕ್ಷಣೆ, ಛಾಯಾಚಿತ್ರ ಮತ್ತು ಟಿಪ್ಪಣಿಗಳು</p>
+  </header>
+
+  <main>
+    <div class="bar">
+      <div class="status" id="status">ಲೋಡ್ ಆಗುತ್ತಿದೆ...</div>
+      <div style="display:flex;gap:8px">
+        <button class="secondary" type="button" id="refreshBtn">ರಿಫ್ರೆಶ್</button>
+        <button type="button" id="adminToggle">ನಿರ್ವಾಹಕ ವಿಭಾಗ</button>
+      </div>
+    </div>
+
+    <section class="card admin-panel" id="adminPanel">
+      <h2 style="margin-top:0" id="formTitle">ಹೊಸ ಹಕ್ಕಿ ಪೋಸ್ಟ್ ಸೇರಿಸಿ</h2>
+      <form id="birdForm">
+        <label for="birdName">ಹಕ್ಕಿಯ ಹೆಸರು</label>
+        <input id="birdName" required placeholder="ಉದಾ: ಕೋಗಿಲೆ / ಮೈನಾ">
+
+        <label for="birdAbout">ವಿವರ / ಟಿಪ್ಪಣಿ</label>
+        <textarea id="birdAbout" rows="3" required placeholder="ಎಲ್ಲಿ, ಯಾವಾಗ ಕಂಡಿತು?"></textarea>
+
+        <label for="birdPhoto">ಫೋಟೋ (ಐಚ್ಛಿಕ, ಚಿಕ್ಕ ಗಾತ್ರದ ಚಿತ್ರ ಉತ್ತಮ)</label>
+        <input id="birdPhoto" type="file" accept="image/*">
+
+        <div style="display:flex;gap:8px;flex-wrap:wrap">
+          <button type="submit" id="saveBtn">ಉಳಿಸಿ</button>
+          <button class="secondary" type="button" id="cancelEditBtn" style="display:none">ರದ್ದುಮಾಡಿ</button>
+        </div>
+      </form>
+    </section>
+
+    <section class="grid" id="postsGrid"></section>
+  </main>
+
+  <script>
+    const API_BASE = 'https://namma-hakkigalu-api.sunilvodaidea.workers.dev';
+
+    const statusEl = document.getElementById('status');
+    const postsGrid = document.getElementById('postsGrid');
+    const adminPanel = document.getElementById('adminPanel');
+    const adminToggle = document.getElementById('adminToggle');
+    const refreshBtn = document.getElementById('refreshBtn');
+    const birdForm = document.getElementById('birdForm');
+    const birdName = document.getElementById('birdName');
+    const birdAbout = document.getElementById('birdAbout');
+    const birdPhoto = document.getElementById('birdPhoto');
+    const formTitle = document.getElementById('formTitle');
+    const cancelEditBtn = document.getElementById('cancelEditBtn');
+
+    let items = [];
+    let editingPost = null;
+    let currentImageData = '';
+
+    function setStatus(msg) {
+      statusEl.textContent = msg || '';
+    }
+
+    function escapeHtml(str) {
+      return String(str || '').replace(/[&<>"']/g, (m) => ({
+        '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+      }[m]));
+    }
+
+    async function api(path, options = {}) {
+      const res = await fetch(`${API_BASE}${path}`, {
+        headers: { 'Content-Type': 'application/json' },
+        ...options
+      });
+      const data = await res.json();
+      if (!res.ok || !data.success) {
+        throw new Error(data.error || 'API ದೋಷ');
+      }
+      return data;
+    }
+
+    async function compressImage(file) {
+      return new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => {
+          const img = new Image();
+          img.onload = () => {
+            const maxW = 900;
+            const scale = Math.min(1, maxW / img.width);
+            const canvas = document.createElement('canvas');
+            canvas.width = Math.round(img.width * scale);
+            canvas.height = Math.round(img.height * scale);
+            const ctx = canvas.getContext('2d');
+            ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+            resolve(canvas.toDataURL('image/jpeg', 0.78));
+          };
+          img.onerror = reject;
+          img.src = reader.result;
+        };
+        reader.onerror = reject;
+        reader.readAsDataURL(file);
+      });
+    }
+
+    birdPhoto.onchange = async () => {
+      const file = birdPhoto.files?.[0];
+      if (!file) {
+        currentImageData = editingPost?.image || '';
+        return;
+      }
+      try {
+        setStatus('ಫೋಟೋ ಸಿದ್ಧಪಡಿಸಲಾಗುತ್ತಿದೆ...');
+        currentImageData = await compressImage(file);
+        setStatus('');
+      } catch {
+        setStatus('ಫೋಟೋ ಓದಲು ಆಗಲಿಲ್ಲ');
+      }
+    };
+
+    function startEdit(post) {
+      editingPost = post;
+      currentImageData = post.image || '';
+      birdName.value = post.name || '';
+      birdAbout.value = post.about || '';
+      birdPhoto.value = '';
+      formTitle.textContent = 'ಪೋಸ್ಟ್ ತಿದ್ದುಪಡಿ ಮಾಡಿ';
+      cancelEditBtn.style.display = 'inline-block';
+      adminPanel.classList.add('open');
+      birdName.focus();
+    }
+
+    function resetForm() {
+      editingPost = null;
+      currentImageData = '';
+      birdForm.reset();
+      formTitle.textContent = 'ಹೊಸ ಹಕ್ಕಿ ಪೋಸ್ಟ್ ಸೇರಿಸಿ';
+      cancelEditBtn.style.display = 'none';
+    }
+
+    cancelEditBtn.onclick = resetForm;
+    adminToggle.onclick = () => adminPanel.classList.toggle('open');
+    refreshBtn.onclick = () => loadPosts();
+
+    function render() {
+      if (!items.length) {
+        postsGrid.innerHTML = '<div class="card">ಇನ್ನೂ ಯಾವುದೇ ಹಕ್ಕಿ ಪೋಸ್ಟ್ ಇಲ್ಲ. ನಿರ್ವಾಹಕ ವಿಭಾಗದಿಂದ ಹೊಸ ಪೋಸ್ಟ್ ಸೇರಿಸಿ.</div>';
+        return;
+      }
+
+      postsGrid.innerHTML = items.map((post) => {
+        const comments = Array.isArray(post.comments) ? post.comments : [];
+        return `
+          <article class="card post" data-id="${escapeHtml(post.id)}">
+            ${post.image ? `<img src="${post.image}" alt="${escapeHtml(post.name)}">` : ''}
+            <h3>${escapeHtml(post.name)}</h3>
+            <p>${escapeHtml(post.about)}</p>
+            <div class="actions">
+              <button type="button" data-action="like">👍 ${Number(post.likes) || 0}</button>
+              <button class="secondary" type="button" data-action="edit">ತಿದ್ದು</button>
+              ${post.image ? `<button class="secondary" type="button" data-action="del-photo">ಫೋಟೋ ಅಳಿಸಿ</button>` : ''}
+              <button class="danger" type="button" data-action="delete">ಅಳಿಸಿ</button>
+            </div>
+            <div class="comments">
+              <strong>ಪ್ರತಿಕ್ರಿಯೆಗಳು (${comments.length})</strong>
+              <ul>${comments.map((c) => `<li>${escapeHtml(c)}</li>`).join('')}</ul>
+              <form class="comment-form" data-action="comment">
+                <input name="comment" placeholder="ಪ್ರತಿಕ್ರಿಯೆ ಬರೆಯಿರಿ..." required>
+                <button class="secondary" type="submit">ಕಳುಹಿಸಿ</button>
+              </form>
+            </div>
+          </article>
+        `;
+      }).join('');
+    }
+
+    async function loadPosts() {
+      try {
+        setStatus('Cloud ನಿಂದ ಪೋಸ್ಟ್‌ಗಳನ್ನು ತರಲಾಗುತ್ತಿದೆ...');
+        const data = await api('/posts');
+        items = Array.isArray(data.posts) ? data.posts : [];
+        render();
+        setStatus(`ಒಟ್ಟು ${items.length} ಪೋಸ್ಟ್‌ಗಳು`);
+      } catch (err) {
+        setStatus('ಲೋಡ್ ದೋಷ: ' + err.message);
+      }
+    }
+
+    birdForm.onsubmit = async (e) => {
+      e.preventDefault();
+      const name = birdName.value.trim();
+      const about = birdAbout.value.trim();
+      if (!name || !about) return;
+
+      const payload = {
+        ...(editingPost?.id ? { id: editingPost.id } : {}),
+        name,
+        about,
+        image: currentImageData || ''
+      };
+
+      try {
+        setStatus('ಉಳಿಸಲಾಗುತ್ತಿದೆ...');
+        await api('/posts', {
+          method: 'POST',
+          body: JSON.stringify(payload)
+        });
+        resetForm();
+        await loadPosts();
+        setStatus('ಪೋಸ್ಟ್ ಉಳಿಸಲಾಗಿದೆ!');
+      } catch (err) {
+        setStatus('ಉಳಿಸಲು ಆಗಲಿಲ್ಲ: ' + err.message);
+      }
+    };
+
+    postsGrid.onclick = async (e) => {
+      const card = e.target.closest('.post');
+      if (!card) return;
+      const post = items.find((p) => String(p.id) === card.dataset.id);
+      if (!post) return;
+
+      const action = e.target.dataset.action;
+      if (!action) return;
+
+      try {
+        if (action === 'like') {
+          const data = await api(`/posts/${encodeURIComponent(post.id)}/like`, { method: 'POST' });
+          post.likes = data.likes;
+          render();
+        } else if (action === 'edit') {
+          startEdit(post);
+        } else if (action === 'del-photo') {
+          setStatus('ಫೋಟೋ ಅಳಿಸಲಾಗುತ್ತಿದೆ...');
+          await api(`/posts/${encodeURIComponent(post.id)}/photo`, { method: 'DELETE' });
+          await loadPosts();
+        } else if (action === 'delete') {
+          if (!confirm('ಈ ಪೋಸ್ಟ್ ಅಳಿಸಬೇಕೇ?')) return;
+          setStatus('ಪೋಸ್ಟ್ ಅಳಿಸಲಾಗುತ್ತಿದೆ...');
+          await api(`/posts/${encodeURIComponent(post.id)}`, { method: 'DELETE' });
+          await loadPosts();
+        }
+      } catch (err) {
+        setStatus('ಕ್ರಿಯೆ ವಿಫಲ: ' + err.message);
+      }
+    };
+
+    postsGrid.onsubmit = async (e) => {
+      const form = e.target.closest('.comment-form');
+      if (!form) return;
+      e.preventDefault();
+      const card = form.closest('.post');
+      const post = items.find((p) => String(p.id) === card?.dataset.id);
+      if (!post) return;
+
+      const input = form.querySelector('input[name="comment"]');
+      const text = input?.value.trim();
+      if (!text) return;
+
+      try {
+        setStatus('ಪ್ರತಿಕ್ರಿಯೆ ಸೇರಿಸಲಾಗುತ್ತಿದೆ...');
+        await api(`/posts/${encodeURIComponent(post.id)}/comment`, {
+          method: 'POST',
+          body: JSON.stringify({ text })
+        });
+        await loadPosts();
+      } catch (err) {
+        setStatus('ಪ್ರತಿಕ್ರಿಯೆ ವಿಫಲ: ' + err.message);
+      }
+    };
+
+    loadPosts();
+  </script>
+</body>
+</html>
